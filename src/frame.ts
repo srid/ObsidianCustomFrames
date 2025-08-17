@@ -33,12 +33,45 @@ export class CustomFrame {
                     this.create(parent, additionalStyle, urlSuffix);
                 }
             });
+            this.frame.addEventListener("new-window", (e: any) => {
+                // Handle obsidian:// URI schemes
+                const url = e.url;
+                if (url.startsWith("obsidian://")) {
+                    // Use Electron's shell to open the URI, which will delegate to the system
+                    require("electron").shell.openExternal(url);
+                    e.preventDefault();
+                }
+            });
         } else {
             this.frame = parent.doc.createElement("iframe");
             parent.appendChild(this.frame);
             this.frame.setAttribute("sandbox", "allow-forms allow-modals allow-popups allow-presentation allow-same-origin allow-scripts allow-top-navigation-by-user-activation allow-downloads");
             this.frame.setAttribute("allow", "encrypted-media; fullscreen; oversized-images; picture-in-picture; sync-xhr; geolocation;");
             style += `transform: scale(${this.data.zoomLevel}); transform-origin: 0 0;`;
+            
+            // Handle custom URI schemes in iframe by injecting a script
+            this.frame.addEventListener("load", () => {
+                try {
+                    const iframeDoc = this.frame.contentDocument || this.frame.contentWindow.document;
+                    if (iframeDoc) {
+                        iframeDoc.addEventListener("click", (e: Event) => {
+                            const target = e.target as HTMLElement;
+                            if (target && target.tagName === "A") {
+                                const link = target as HTMLAnchorElement;
+                                const href = link.href;
+                                if (href && href.startsWith("obsidian://")) {
+                                    e.preventDefault();
+                                    e.stopPropagation();
+                                    window.open(href, "_self");
+                                }
+                            }
+                        });
+                    }
+                } catch (error) {
+                    // Cross-origin restrictions may prevent access to iframe content
+                    console.warn("Could not inject URI handler into iframe due to cross-origin restrictions");
+                }
+            });
         }
         this.frame.addClass("custom-frames-frame");
         this.frame.addClass(`custom-frames-${getId(this.data)}`);
